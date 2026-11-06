@@ -1,0 +1,65 @@
+{
+  "name": "magpie-translate",
+  "version": "0.1.0",
+  "description": "magpie plugin: translate English reasoning to Chinese on the response path via a zh/* wrapper provider, plus a companion translation page (text & image) and an MCP translate tool for every agent.",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "translate.middleware.js",
+    "src",
+    "web",
+    "page",
+    "scripts",
+    "icon.svg",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "magpie",
+    "magpie-plugin",
+    "translate",
+    "translation",
+    "reasoning"
+  ],
+  "license": "MIT",
+  "magpie": {
+    "icon": "icon.svg",
+    "name": "翻译 magpie-translate",
+    "summary": {
+      "en": "Translate English chain-of-thought to Chinese on the response path (no prompt changes), plus a translation page and an MCP translate tool.",
+      "zh": "在响应路上把英文思维链实时译成中文（不改提示词）；附带翻译页面（文本+图片）和所有 agent 可用的翻译工具。"
+    },
+    "maxConcurrency": 8,
+    "middleware": "./translate.middleware.js",
+    "page": {
+      "title": "Translate",
+      "titles": {
+        "zh": "翻译",
+        "zh-TW": "翻譯",
+        "ja": "翻訳"
+      },
+      "file": "page/index.html",
+      "icon": "icon.svg",
+      "service": {
+        "port": 3481,
+        "option": "port"
+      }
+    },
+    "options": {
+      "models": [],
+      "gatewayUrl": "",
+      "gatewayKey": "",
+      "engine": "google",
+      "openaiModel": "",
+      "targetLang": "zh-CN",
+      "pageModel": "",
+      "toolModel": "",
+      "port": 3481,
+      "debug": false
+    }
+  }
+}

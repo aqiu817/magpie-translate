@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>翻译</title>
+<script src="_magpie/bridge.js"></script>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    font: 14px/1.7 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--magpie-fg, #1f2328); background: var(--magpie-bg, #f6f8fa);
+  }
+  .box { text-align: center; max-width: 420px; padding: 24px; }
+  .box img { width: 56px; height: 56px; border-radius: 14px; }
+  .box h2 { font-size: 16px; margin: 12px 0 6px; }
+  .box p { color: var(--magpie-muted, #6b7280); font-size: 13px; margin: 4px 0; }
+  .box code { user-select: all; background: rgba(127,127,127,.12); padding: 1px 6px; border-radius: 6px; font-size: 12.5px; }
+  button {
+    font: inherit; margin-top: 10px; padding: 4px 16px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--magpie-line, #d0d7de); background: transparent; color: inherit;
+  }
+  .spin {
+    width: 18px; height: 18px; margin: 14px auto 0; border-radius: 50%;
+    border: 2.5px solid var(--magpie-line, #d0d7de); border-top-color: var(--magpie-accent, #0284c7);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="box">
+  <img src="icon.svg" alt="">
+  <h2>正在打开翻译页…</h2>
+  <p id="said">由本插件附带的服务提供（127.0.0.1），稍候即可。</p>
+  <div class="spin" id="spin"></div>
+</div>
+<script src="boot.js"></script>
+</body>
+</html>

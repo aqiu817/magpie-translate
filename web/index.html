@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>翻译 · magpie-translate</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/api/fonts.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app" class="app">
+  <header class="topbar">
+    <span class="brand">翻译</span>
+    <span id="status" class="status" title="服务与网关状态"><i class="dot"></i><span id="status-text">连接中…</span></span>
+    <span class="spacer"></span>
+    <button id="langBtn" class="pill" type="button" data-pop="langPop" aria-expanded="false">
+      <span id="langLabel">简体中文</span>
+      <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="translate-btn" class="btn-translate" type="button" title="翻译（Ctrl+Enter）">
+      <span class="t-label">翻译</span>
+      <span class="t-stop">停止</span>
+    </button>
+    <button id="modelBtn" class="pill" type="button" data-pop="modelPop" aria-expanded="false">
+      <span id="modelLogo" class="model-logo" hidden></span>
+      <span id="modelLabel">加载中…</span>
+      <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="historyBtn" class="pill icon" type="button" data-pop="historyPop" aria-expanded="false" title="翻译历史">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>
+    </button>
+    <button id="open-settings" class="pill icon" type="button" title="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+  </header>
+
+  <main class="main">
+    <div id="reload-banner" class="reload-banner hidden">
+      <i class="spin"></i><span id="reload-text">已保存，正在等待 magpie 重载插件…</span>
+    </div>
+
+    <div class="panes">
+      <section class="pane pane-src">
+        <div id="text-wrap" class="pane-fill">
+          <textarea id="source" placeholder="请输入要翻译的内容…（Ctrl+Enter 翻译）" spellcheck="false"></textarea>
+        </div>
+        <div id="image-wrap" class="pane-fill hidden">
+          <div id="drop" tabindex="0">
+            <img id="thumb" class="hidden" alt="预览">
+            <p id="drop-hint">拖拽 / 粘贴 / <button id="pick" class="pill" type="button">选择图片</button></p>
+            <input id="file" type="file" accept="image/*" class="hidden">
+          </div>
+        </div>
+        <div class="pane-foot">
+          <div class="seg" id="tabs">
+            <button id="tab-text" class="active" type="button">文本</button>
+            <button id="tab-image" type="button">图片</button>
+          </div>
+          <span class="spacer"></span>
+          <button id="clear" class="mini" type="button" title="清空原文与译文">清空</button>
+          <span id="src-count" class="count">0 字</span>
+        </div>
+      </section>
+
+      <section class="pane pane-out">
+        <div class="pane-head">
+          <span class="pane-label">译文</span>
+          <span class="spacer"></span>
+          <span id="model-hint" class="turn-meta"></span>
+          <button id="copy" class="mini" type="button">复制</button>
+        </div>
+        <div id="output" class="pane-output empty" aria-live="polite"></div>
+        <div id="error" class="error hidden"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- 设置面板（仿 page-chat 设置侧栏） -->
+<div id="drawer-mask" class="drawer-mask"></div>
+<aside id="drawer" class="drawer" aria-label="插件设置">
+  <div class="drawer-head">
+    <h2>设置</h2>
+    <span class="spacer"></span>
+    <button id="close-settings" class="pill icon" type="button" title="关闭">
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="drawer-body">
+    <section class="sec">
+      <div class="sec-t">思维链翻译</div>
+      <div class="row" style="align-items:flex-start">
+        <div class="row-main">
+          <div class="row-label">英译中模型</div>
+          <div class="row-sub">这些模型的英文思维链会在响应路上自动译成中文（不改动提示词）；清空 = 关闭。</div>
+        </div>
+      </div>
+      <div class="chips" id="model-chips"></div>
+      <div class="chips-acts">
+        <button id="pick-models" class="pill" type="button" data-pop="modelsPop" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          添加模型
+        </button>
+        <button id="clear-models" class="mini" type="button">清空</button>
+      </div>
+      <div class="row">
+        <div class="row-main">
+          <div class="row-label">用 LLM 走网关翻译</div>
+          <div class="row-sub">关 = Google 免费端点（不耗模型额度）；开 = 网关模型（质量更好，每句耗额度）。</div>
+        </div>
+        <button id="set-engine-sw" class="switch" type="button" role="switch" aria-checked="false"></button>
+      </div>
+      <div class="row" id="row-openai-model" hidden>
+        <div class="row-main">
+          <div class="row-label">LLM 引擎模型</div>
+          <div class="row-sub">建议快而便宜的模型。</div>
+        </div>
+        <button id="set-openai-btn" class="pill" type="button" data-pop="openaiPop" aria-expanded="false">
+          <span id="openaiLabel">未选择</span>
+          <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-t">翻译页</div>
+      <div class="row">
+        <div class="row-main"><div class="row-label">默认目标语言</div></div>
+        <button id="set-lang-btn" class="pill" type="button" data-pop="setLangPop" aria-expanded="false">
+          <span id="setLangLabel">简体中文</span>
+          <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div class="row">
+        <div class="row-main">
+          <div class="row-label">默认模型</div>
+          <div class="row-sub">不钉时页面每次手动选。</div>
+        </div>
+        <button id="set-page-btn" class="pill" type="button" data-pop="setPagePop" aria-expanded="false">
+          <span id="setPageLabel">（不钉模型，用时再选）</span>
+          <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div class="row">
+        <div class="row-main">
+          <div class="row-label">MCP 工具默认模型</div>
+          <div class="row-sub">不钉时 agent 可用 model 参数现场指定。</div>
+        </div>
+        <button id="set-tool-btn" class="pill" type="button" data-pop="setToolPop" aria-expanded="false">
+          <span id="setToolLabel">（不钉模型，用时再选）</span>
+          <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-t">服务</div>
+      <div class="row">
+        <div class="row-main">
+          <div class="row-label">服务端口</div>
+          <div class="row-sub">改端口后服务会迁移，页面自动跳转。</div>
+        </div>
+        <input id="set-port" type="number" min="1024" max="65535">
+      </div>
+      <div class="row">
+        <div class="row-main">
+          <div class="row-label">调试日志</div>
+          <div class="row-sub">magpie 日志里输出 plugin: 行。</div>
+        </div>
+        <button id="set-debug-sw" class="switch" type="button" role="switch" aria-checked="false"></button>
+      </div>
+    </section>
+  </div>
+  <div class="drawer-foot">
+    <button id="save-settings" class="btn-primary" type="button">保存</button>
+    <span id="save-note" class="save-note"></span>
+  </div>
+  <p class="footnote">网关地址与网关密钥属于高级配置，请用 CLI 设置：magpie plugin options magpie-translate '{"gatewayUrl":"…","gatewayKey":"…"}'。保存选项会触发 magpie 热重载宿主（约 15 秒），页面会自动恢复。</p>
+</aside>
+
+<!-- 向下弹的 pop（fixed 定位，挂在 body 上避免被裁剪） -->
+<div id="langPop" class="pop" hidden></div>
+<div id="modelPop" class="pop" hidden></div>
+<div id="historyPop" class="pop" hidden></div>
+<div id="modelsPop" class="pop" hidden></div>
+<div id="openaiPop" class="pop" hidden></div>
+<div id="setLangPop" class="pop" hidden></div>
+<div id="setPagePop" class="pop" hidden></div>
+<div id="setToolPop" class="pop" hidden></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
