@@ -23,11 +23,13 @@ function normalizeOptions(options) {
 // ---------- 伴侣服务（只起一次，不挡宿主加载的致命错误） ----------
 
 let started = null
+let startedInfo = null
 const _servers = [] // 测试清理用
 function ensureServer(o) {
   if (!started) {
     started = startServer({ options: o })
       .then((info) => {
+        startedInfo = info
         if (info.listening) {
           console.log("[magpie-translate] 翻译页就绪: http://127.0.0.1:" + info.port)
           _servers.push(info)
@@ -53,6 +55,12 @@ export function _closeAllServers() {
     }
   }
   _servers.length = 0
+}
+
+// 测试用：最近一次伴侣服务的信息（实际端口/token——端口被占时服务会顺延，
+// 测试 URL 必须跟实际端口走，不能写死请求端口）
+export function _lastInfo() {
+  return startedInfo
 }
 
 // ---------- 插件 ----------

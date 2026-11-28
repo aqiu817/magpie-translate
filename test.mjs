@@ -137,23 +137,24 @@ const withToken = (t, extra = {}) => ({ [TOKEN_HEADER]: t, ...extra })
 
 await test("伴侣服务: ping/config/静态页/translate 错误路径", async () => {
   const info = await startServer({ options: { port: 3491, gatewayUrl: "http://127.0.0.1:9", pageModel: "" } })
-  assert.ok(info.listening, "应成功监听 3491")
+  assert.ok(info.listening, "应成功监听")
+  const base = "http://127.0.0.1:" + info.port
   assert.ok(info.token, "info 应暴露本进程口令（页面注入用）")
   try {
     // ping 在豁免清单里：不带口令也放行（宿主互探用）
-    const ping = await (await fetch("http://127.0.0.1:3491/api/ping")).json()
+    const ping = await (await fetch(base + "/api/ping")).json()
     assert.equal(ping.ok, true)
     assert.equal(ping.name, "magpie-translate")
 
-    const cfg = await (await fetch("http://127.0.0.1:3491/api/config", { headers: withToken(info.token) })).json()
+    const cfg = await (await fetch(base + "/api/config", { headers: withToken(info.token) })).json()
     assert.equal(cfg.targetLang, "zh-CN")
 
-    const home = await (await fetch("http://127.0.0.1:3491/")).text()
+    const home = await (await fetch(base + "/")).text()
     assert.ok(home.includes("翻译"))
     assert.ok(home.includes(info.token), "页面 HTML 应注入本进程口令")
 
     // /api/translate：网关不可达 → SSE 里给出 error 事件，仍以 done 结束
-    const res = await fetch("http://127.0.0.1:3491/api/translate", {
+    const res = await fetch(base + "/api/translate", {
       method: "POST",
       headers: { "content-type": "application/json", ...withToken(info.token) },
       body: JSON.stringify({ text: "hello" }),
@@ -179,7 +180,7 @@ await test("伴侣服务: ping/config/静态页/translate 错误路径", async (
     assert.equal(events[events.length - 1].done, true)
 
     // 400：无内容
-    const bad = await fetch("http://127.0.0.1:3491/api/translate", {
+    const bad = await fetch(base + "/api/translate", {
       method: "POST",
       headers: { "content-type": "application/json", ...withToken(info.token) },
       body: JSON.stringify({}),
@@ -331,6 +332,7 @@ await test("守卫: 缺口令/错口令的 /api/* 被拒；豁免路径与沙箱
 // ---------- 4. 插件钩子 ----------
 
 const plugin = (await import("./index.mjs")).default
+import { _lastInfo } from "./index.mjs"
 
 await test("插件: server() 起伴侣服务并返回空钩子集", async () => {
   const hooks = await plugin.server({ client: {} }, {
@@ -342,10 +344,12 @@ await test("插件: server() 起伴侣服务并返回空钩子集", async () => 
   assert.deepEqual(hooks, {}, "纯页面插件不再注册 config/auth/provider/tool")
 
   // 选项按包内默认值收敛：未知键（models 等）被丢弃
-  const cfg = await fetch("http://127.0.0.1:3495/api/config", { headers: withToken(TOKEN) }).then((r) => r.json())
+  const live = _lastInfo()
+  assert.ok(live && live.listening, "插件宿主应已起服务")
+  const cfg = await fetch(`http://127.0.0.1:${live.port}/api/config`, { headers: withToken(TOKEN) }).then((r) => r.json())
   assert.equal(cfg.targetLang, "ja")
   assert.equal(cfg.pageModel, "x/y")
-  assert.equal(cfg.port, 3495)
+  assert.equal(cfg.port, live.port, "config 回显实际端口")
   assert.equal(cfg.engine, undefined)
   assert.equal(cfg.models, undefined)
 })
@@ -365,9 +369,10 @@ await test("设置面板: /api/options 白名单校验 + 原子写回 plugins.js
   )
   process.env.MAGPIE_CONFIG_DIR = dir
   const info = await startServer({ options: { port: 3493 } })
+  const base2 = "http://127.0.0.1:" + info.port
   try {
     const post = (body) =>
-      fetch("http://127.0.0.1:3493/api/options", {
+      fetch(base2 + "/api/options", {
         method: "POST",
         headers: { "content-type": "application/json", ...withToken(info.token) },
         body: JSON.stringify(body),
@@ -395,12 +400,12 @@ await test("设置面板: /api/options 白名单校验 + 原子写回 plugins.js
     assert.equal(res.status, 400)
 
     // 配置回显
-    const cfg = await fetch("http://127.0.0.1:3493/api/config", { headers: withToken(info.token) }).then((r) => r.json())
+    const cfg = await fetch(base2 + "/api/config", { headers: withToken(info.token) }).then((r) => r.json())
     assert.equal(cfg.targetLang, "zh-CN", "config 回显服务启动时的选项")
-    assert.equal(cfg.port, 3493, "config 回显运行中服务的端口")
+    assert.equal(cfg.port, info.port, "config 回显运行中服务的端口")
 
     // 字体端点
-    const fonts = await fetch("http://127.0.0.1:3493/api/fonts.css")
+    const fonts = await fetch(base2 + "/api/fonts.css")
     assert.equal(fonts.status, 200)
     assert.ok(fonts.headers.get("content-type").includes("text/css"))
 

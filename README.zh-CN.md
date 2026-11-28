@@ -30,8 +30,12 @@
 
 ## 安装
 
+已上架 magpie 插件市场：magpie 设置 → 插件 → 发现，搜「Translate」即可安装。
+
+命令行方式：
+
 ```
-magpie plugin add magpie-translate        # npm（发布后）
+magpie plugin add magpie-translate        # npm
 magpie plugin add github:aqiu817/magpie-translate
 magpie plugin add D:\path\to\magpie-translate   # 本地文件夹
 ```
