@@ -24,6 +24,9 @@
     "translation"
   ],
   "license": "MIT",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
   "magpie": {
     "icon": "icon.svg",
     "name": "翻译 magpie-translate",
