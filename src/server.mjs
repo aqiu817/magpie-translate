@@ -15,9 +15,19 @@
 //
 // 端口：从 options.port（默认 3481）起连试 4 个；启动前先 ping，已有实例在跑就
 // 让位给调用方，同时后台盯端口——宿主重载时旧实例会消失，端口一空就接管。
-// CORS：沙箱 iframe 是 opaque origin，所有 /api 响应带 Access-Control-Allow-Origin: *。
+//
+// 安全（照搬 @magpie-community/page-chat 的守卫，防"任何网页白嫖网关额度"）：
+//   - Host 必须是本服务自己的（127.0.0.1:<port> / localhost:<port>）——挡 DNS 重绑定；
+//   - Origin 只放行 无 / null / 本服务自己的——外域一律 403；
+//   - /api/*（豁免除外）还要带本进程口令 x-magpie-translate-token（timingSafeEqual
+//     校验）：口令在服务 HTML 时写进页面 <head>，那份 HTML 不带 CORS 头，别的页面
+//     读不到它。Origin: null（沙箱 iframe / data: 页面）不能证明自己，口令补上这层。
+//   - CORS 只 echo 允许的 origin，绝不 *。
+//   - 豁免（带不了自定义头的 <img>/<link>/启动脚本用，内容不涉密）：/api/ping、
+//     /api/fonts.css、图标。
 
 import http from "node:http"
+import { randomBytes, timingSafeEqual } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
@@ -26,10 +36,59 @@ import { chatCompletions, listModels, sseChunks, gatewayURL } from "./gateway.mj
 import { translationSystemPrompt, translationUserWrap, imageTranslationPrompt, splitForTranslation } from "./translate.mjs"
 
 const NAME = "magpie-translate"
-const VERSION = "0.1.0"
+const VERSION = "0.2.1"
 const BODY_LIMIT = 20 * 1024 * 1024 // 图片走 data URL，放宽到 20MB
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "web")
+
+// ---------- 口令与来源守卫 ----------
+
+const TOKEN = randomBytes(32).toString("hex")
+export { TOKEN }
+export const TOKEN_HEADER = "x-magpie-translate-token"
+
+// 本服务自己的 origin（无协议前缀的是 Host 头集合）。绑定时按实际端口重设。
+let OWN = new Set()
+let HOSTS = new Set()
+
+function originAllowed(req) {
+  const o = req.headers.origin
+  return o === undefined || o === "null" || OWN.has(o)
+}
+
+function hostAllowed(req) {
+  return HOSTS.has(String(req.headers.host || "").toLowerCase())
+}
+
+function tokenOK(req) {
+  const got = Buffer.from(String(req.headers[TOKEN_HEADER] || ""))
+  const want = Buffer.from(TOKEN)
+  return got.length === want.length && timingSafeEqual(got, want)
+}
+
+// <img>/<link>/独立启动脚本取的东西：带不了自定义头，内容也不涉密
+function openPath(url) {
+  return (
+    url === "/api/ping" ||
+    url === "/api/fonts.css" ||
+    url === "/icon.svg" ||
+    url === "/favicon.ico" ||
+    url.startsWith("/icons/models/")
+  )
+}
+
+// CORS 只 echo 允许的 origin：本服务自己的 → 原样；null → "null"；没有 Origin 头
+// 或外域（已在守卫被拒，到这里不会发生）→ 不发。
+function applyCors(req, res) {
+  const o = req.headers.origin
+  const allow = o === "null" ? "null" : o && OWN.has(o) ? o : null
+  if (allow !== null) {
+    res.setHeader("access-control-allow-origin", allow)
+    res.setHeader("access-control-allow-headers", "content-type, " + TOKEN_HEADER)
+    res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS")
+    res.setHeader("vary", "Origin")
+  }
+}
 
 const STATIC_FILES = {
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
@@ -203,7 +262,12 @@ export function startServer({ options } = {}) {
     let idx = 0
 
     const resolveFailure = () =>
-      resolve({ port: candidates[0], already: false, listening: false, close: doClose })
+      resolve({ port: candidates[0], already: false, listening: false, close: doClose, token: TOKEN })
+
+    const own = (port) => {
+      OWN = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`])
+      HOSTS = new Set([`127.0.0.1:${port}`, `localhost:${port}`])
+    }
 
     const bind = (port) => {
       const onErr = () => {
@@ -217,7 +281,8 @@ export function startServer({ options } = {}) {
       server.listen(port, "127.0.0.1", () => {
         server.removeListener("error", onErr)
         bound = true
-        resolve({ port, already: false, listening: true, close: doClose })
+        own(port)
+        resolve({ port, already: false, listening: true, close: doClose, token: TOKEN })
       })
     }
 
@@ -238,6 +303,7 @@ export function startServer({ options } = {}) {
               server.once("error", onErr)
               server.listen(port, "127.0.0.1", () => {
                 server.removeListener("error", onErr)
+                own(port)
                 res()
               })
             })
@@ -259,7 +325,7 @@ export function startServer({ options } = {}) {
       const port = candidates[idx]
       // 已有本插件的实例在跑（靠 /api/ping 的 name 区分）：让位 + 后台接管
       if (await ping(port)) {
-        resolve({ port, already: true, listening: false, close: doClose })
+        resolve({ port, already: true, listening: false, close: doClose, token: TOKEN })
         watchAndTakeOver(port)
         return
       }
@@ -273,13 +339,24 @@ export function startServer({ options } = {}) {
 
 async function handle(req, res, opts) {
   const url = (req.url || "/").split("?")[0]
-  setCors(res)
+  // 守卫：Host 与 Origin 先于一切（DNS 重绑定的页面与本服务同源，Origin 挡不住它，
+  // 那类请求会在下面的口令检查被拒；这里先挡掉外域 Host/Origin 的全部请求）。
+  if (!hostAllowed(req) || !originAllowed(req)) {
+    res.writeHead(403, { "content-type": "application/json; charset=utf-8" })
+    res.end(JSON.stringify({ error: "只服务于本机翻译页" }))
+    return
+  }
+  applyCors(req, res)
   if (req.method === "OPTIONS") {
-    res.writeHead(204, {
-      "access-control-allow-methods": "GET, POST, OPTIONS",
-      "access-control-allow-headers": "content-type",
-    })
+    res.writeHead(204)
     res.end()
+    return
+  }
+
+  // /api/*（豁免除外）必须带本进程口令；豁免路径带不了自定义头（<img>/<link>/启动脚本）
+  if (url.startsWith("/api/") && !openPath(url) && !tokenOK(req)) {
+    res.writeHead(403, { "content-type": "application/json; charset=utf-8" })
+    res.end(JSON.stringify({ error: "缺少口令" }))
     return
   }
 
@@ -332,6 +409,15 @@ async function handle(req, res, opts) {
   if (req.method === "GET" && staticFile) {
     try {
       const body = readFileSync(join(WEB_DIR, staticFile.file))
+      // 页面 HTML 里有口令：不带 CORS 头，别的页面读不到它；其余静态文件带（同 page-chat）
+      if (staticFile.type.startsWith("text/html")) {
+        const html = body
+          .toString("utf8")
+          .replace("<head>", `<head>\n<meta name="magpie-translate-token" content="${TOKEN}">`)
+        res.writeHead(200, { "content-type": staticFile.type, "cache-control": "no-store" })
+        res.end(html)
+        return
+      }
       res.writeHead(200, { "content-type": staticFile.type, "cache-control": "no-cache" })
       res.end(body)
       return
@@ -355,10 +441,6 @@ async function handle(req, res, opts) {
   }
   res.writeHead(404, { "content-type": "text/plain; charset=utf-8" })
   res.end("not found")
-}
-
-function setCors(res) {
-  res.setHeader("access-control-allow-origin", "*")
 }
 
 function json(res, obj) {

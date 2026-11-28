@@ -131,26 +131,31 @@ await test("resolveKey: 显式 key > env > caller-keys.json", () => {
 
 // ---------- 3. 伴侣服务 ----------
 
-import { startServer } from "./src/server.mjs"
+import { startServer, TOKEN, TOKEN_HEADER } from "./src/server.mjs"
+
+const withToken = (t, extra = {}) => ({ [TOKEN_HEADER]: t, ...extra })
 
 await test("伴侣服务: ping/config/静态页/translate 错误路径", async () => {
   const info = await startServer({ options: { port: 3491, gatewayUrl: "http://127.0.0.1:9", pageModel: "" } })
   assert.ok(info.listening, "应成功监听 3491")
+  assert.ok(info.token, "info 应暴露本进程口令（页面注入用）")
   try {
+    // ping 在豁免清单里：不带口令也放行（宿主互探用）
     const ping = await (await fetch("http://127.0.0.1:3491/api/ping")).json()
     assert.equal(ping.ok, true)
     assert.equal(ping.name, "magpie-translate")
 
-    const cfg = await (await fetch("http://127.0.0.1:3491/api/config")).json()
+    const cfg = await (await fetch("http://127.0.0.1:3491/api/config", { headers: withToken(info.token) })).json()
     assert.equal(cfg.targetLang, "zh-CN")
 
     const home = await (await fetch("http://127.0.0.1:3491/")).text()
     assert.ok(home.includes("翻译"))
+    assert.ok(home.includes(info.token), "页面 HTML 应注入本进程口令")
 
     // /api/translate：网关不可达 → SSE 里给出 error 事件，仍以 done 结束
     const res = await fetch("http://127.0.0.1:3491/api/translate", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...withToken(info.token) },
       body: JSON.stringify({ text: "hello" }),
     })
     assert.equal(res.headers.get("content-type").includes("text/event-stream"), true)
@@ -176,7 +181,7 @@ await test("伴侣服务: ping/config/静态页/translate 错误路径", async (
     // 400：无内容
     const bad = await fetch("http://127.0.0.1:3491/api/translate", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...withToken(info.token) },
       body: JSON.stringify({}),
     })
     assert.equal(bad.status, 400)
@@ -194,6 +199,101 @@ await test("伴侣服务: 已有实例时让位（already）", async () => {
   await first.close()
 })
 
+// ---------- 3.5 安全守卫（照 page-chat：外域 Origin / 错 Host / 口令） ----------
+
+import http from "node:http"
+
+// 原生请求：Node fetch 禁止伪造 Host 头，DNS 重绑定场景要用 http.request 直接发
+function rawRequest(port, path, headers, method = "GET") {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, path, headers, method }, (res) => {
+      let buf = ""
+      res.on("data", (c) => (buf += c))
+      res.on("end", () => resolve({ status: res.statusCode, body: buf }))
+    })
+    req.on("error", reject)
+    req.end()
+  })
+}
+
+await test("守卫: 外域 Origin 被拒（任何网页不能借服务花网关额度）", async () => {
+  const info = await startServer({ options: { port: 3494, gatewayUrl: "http://127.0.0.1:9" } })
+  try {
+    for (const origin of ["https://evil.example", "https://evil.example:443"]) {
+      const res = await rawRequest(info.port, "/api/translate", {
+        host: `127.0.0.1:${info.port}`,
+        origin,
+        "content-type": "application/json",
+        [TOKEN_HEADER]: info.token,
+      }, "POST")
+      assert.equal(res.status, 403, origin + " 应 403，实得 " + res.status)
+    }
+    // 外域 Origin 连静态 HTML 也不该拿到（口令只随本服务自己的页面走）
+    const html = await rawRequest(info.port, "/", { host: `127.0.0.1:${info.port}`, origin: "https://evil.example" })
+    assert.equal(html.status, 403)
+  } finally {
+    await info.close()
+  }
+})
+
+await test("守卫: 伪造 Host（DNS 重绑定）被拒", async () => {
+  const info = await startServer({ options: { port: 3497 } })
+  try {
+    // DNS 重绑定：页面解析到 127.0.0.1，但 Host/Origin 是攻击者域名
+    const res = await rawRequest(info.port, "/api/config", {
+      host: "rebind.evil.example",
+      origin: `http://rebind.evil.example`,
+      [TOKEN_HEADER]: info.token,
+    })
+    assert.equal(res.status, 403)
+  } finally {
+    await info.close()
+  }
+})
+
+await test("守卫: 缺口令/错口令的 /api/* 被拒；豁免路径与沙箱场景放行", async () => {
+  const info = await startServer({ options: { port: 3498 } })
+  try {
+    // 缺口令
+    const noToken = await rawRequest(info.port, "/api/config", { host: `127.0.0.1:${info.port}` })
+    assert.equal(noToken.status, 403)
+    // 错口令
+    const badToken = await rawRequest(info.port, "/api/config", {
+      host: `127.0.0.1:${info.port}`,
+      [TOKEN_HEADER]: "0".repeat(info.token.length),
+    })
+    assert.equal(badToken.status, 403)
+    // 翻译端点同样要口令（这是花网关额度的入口）
+    const noTokenTranslate = await rawRequest(info.port, "/api/translate", {
+      host: `127.0.0.1:${info.port}`,
+      "content-type": "application/json",
+    }, "POST")
+    assert.equal(noTokenTranslate.status, 403)
+
+    // 豁免路径不带口令放行（<img>/<link>/启动脚本用）
+    const ping = await rawRequest(info.port, "/api/ping", { host: `127.0.0.1:${info.port}` })
+    assert.equal(ping.status, 200)
+
+    // 沙箱 iframe（Origin: null）+ 口令 → 放行：null 不能证明自己，口令补上这层
+    const sandboxed = await rawRequest(info.port, "/api/config", {
+      host: `127.0.0.1:${info.port}`,
+      origin: "null",
+      [TOKEN_HEADER]: info.token,
+    })
+    assert.equal(sandboxed.status, 200)
+
+    // 本服务自己的页面（Origin = 自身）+ 口令 → 放行
+    const ownOrigin = await rawRequest(info.port, "/api/config", {
+      host: `127.0.0.1:${info.port}`,
+      origin: `http://127.0.0.1:${info.port}`,
+      [TOKEN_HEADER]: info.token,
+    })
+    assert.equal(ownOrigin.status, 200)
+  } finally {
+    await info.close()
+  }
+})
+
 // ---------- 4. 插件钩子 ----------
 
 const plugin = (await import("./index.mjs")).default
@@ -208,7 +308,7 @@ await test("插件: server() 起伴侣服务并返回空钩子集", async () => 
   assert.deepEqual(hooks, {}, "纯页面插件不再注册 config/auth/provider/tool")
 
   // 选项按包内默认值收敛：未知键（models 等）被丢弃
-  const cfg = await fetch("http://127.0.0.1:3495/api/config").then((r) => r.json())
+  const cfg = await fetch("http://127.0.0.1:3495/api/config", { headers: withToken(TOKEN) }).then((r) => r.json())
   assert.equal(cfg.targetLang, "ja")
   assert.equal(cfg.pageModel, "x/y")
   assert.equal(cfg.port, 3495)
@@ -235,7 +335,7 @@ await test("设置面板: /api/options 白名单校验 + 原子写回 plugins.js
     const post = (body) =>
       fetch("http://127.0.0.1:3493/api/options", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...withToken(info.token) },
         body: JSON.stringify(body),
       })
 
@@ -261,7 +361,7 @@ await test("设置面板: /api/options 白名单校验 + 原子写回 plugins.js
     assert.equal(res.status, 400)
 
     // 配置回显
-    const cfg = await fetch("http://127.0.0.1:3493/api/config").then((r) => r.json())
+    const cfg = await fetch("http://127.0.0.1:3493/api/config", { headers: withToken(info.token) }).then((r) => r.json())
     assert.equal(cfg.targetLang, "zh-CN", "config 回显服务启动时的选项")
     assert.equal(cfg.port, 3493, "config 回显运行中服务的端口")
 

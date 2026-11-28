@@ -11,6 +11,12 @@
   const $ = (id) => document.getElementById(id);
   const root = document.documentElement;
 
+  // 服务口令：伴侣服务在页面 HTML 的 <head> 里注入（那份 HTML 不带 CORS 头，
+  // 别的页面读不到它）；每个 /api 请求带上，服务端 timingSafeEqual 校验。
+  const SERVER_TOKEN =
+    (document.querySelector('meta[name="magpie-translate-token"]') || {}).content || "";
+  const apiHeaders = () => (SERVER_TOKEN ? { "x-magpie-translate-token": SERVER_TOKEN } : {});
+
   // ---------- 主题令牌 ----------
 
   function applyTokens(tokens) {
@@ -639,7 +645,7 @@
     try {
       const res = await fetch("/api/options", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...apiHeaders() },
         body: JSON.stringify(patch),
       });
       const j = await res.json().catch(() => ({}));
@@ -825,7 +831,7 @@
     try {
       const res = await fetch("/api/translate", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...apiHeaders() },
         body: JSON.stringify({
           text,
           imageDataUrl,
@@ -953,7 +959,7 @@
 
     let cfg = null;
     try {
-      cfg = await fetch("/api/config").then((r) => r.json());
+      cfg = await fetch("/api/config", { headers: apiHeaders() }).then((r) => r.json());
       setStatus(true, "服务正常");
     } catch {
       setStatus(false, "服务异常");
@@ -969,7 +975,7 @@
     }
 
     try {
-      const r = await fetch("/api/models").then((r) => r.json());
+      const r = await fetch("/api/models", { headers: apiHeaders() }).then((r) => r.json());
       state.models = Array.isArray(r.models) ? r.models : [];
       if (r.error) setStatus(false, "网关异常");
       if (state.pageModel) {
