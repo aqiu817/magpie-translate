@@ -374,6 +374,34 @@ button { border: none; background: none; padding: 0; cursor: pointer; color: inh
 .pop-item .check { flex: none; color: var(--accent); font-size: 12px; }
 .pop .set-empty { padding: 10px 8px; font-size: 12px; color: var(--muted); }
 
+/* pop 顶部搜索框：sticky 固定，列表从下面滚过（磨砂同 pop） */
+.pop-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 4px 6px;
+  margin: -4px -4px 0;
+  background: var(--pop-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.pop-search input {
+  width: 100%;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--fg);
+  font-size: 12.5px;
+  outline: none;
+}
+.pop-search input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.pop-search input::placeholder { color: var(--faint); }
+
 /* 历史翻译记录条目（两行：原文一行 + 时间/语言/模型一行） */
 .hist-item {
   display: block;

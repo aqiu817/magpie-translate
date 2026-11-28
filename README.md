@@ -11,7 +11,7 @@ A two-pane translator — source on the left, translation on the right — for t
 ## Features
 
 - **Two-pane layout**: source left, translation right, separated by a hairline; narrow windows stack them vertically.
-- **Top bar** (left to right): service status · target language · the **Translate** button (turns into "Stop" while running) · model pill (with brand icons, re-pickable every time) · translation history · settings.
+- **Top bar** (left to right): service status · target language · the **Translate** button (turns into "Stop" while running) · model pill (with brand icons, re-pickable every time, searchable by id or name) · translation history · settings.
 - **Input**: `Enter` inserts a newline; `Ctrl+Enter` (`⌘+Enter` on macOS) translates. Text / Image tabs; in image mode paste a screenshot with `Ctrl+V`, drag a file in, or click "pick". When the selected model accepts images (marked 🖼 in the model list), text inside the image is recognized and translated. The source pane footer has a "Clear" button.
 - **Output**: streamed live, with a "Copy" button and the model that actually did the work.
 - **History**: the last 30 translations are recorded automatically (deduplicated by source); clicking an entry refills both panes.

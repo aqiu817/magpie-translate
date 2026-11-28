@@ -439,6 +439,33 @@
     box.appendChild(d);
   }
 
+  // 模型搜索框：sticky 置顶（.pop 本身滚动），输入只重渲染下方列表。
+  // Escape 放行给全局关闭 pop；其他键不冒泡，避免将来全局快捷键误触发。
+  function modelSearchInput(onInput) {
+    const wrap = document.createElement("div");
+    wrap.className = "pop-search";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "搜索模型…";
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("spellcheck", "false");
+    input.addEventListener("input", onInput);
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") e.stopPropagation();
+    });
+    wrap.appendChild(input);
+    return { wrap, input };
+  }
+
+  // 按 id / 名称子串过滤（不分大小写）；空查询返回全部
+  function modelHits(query) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) return state.models;
+    return state.models.filter(
+      (m) => m.id.toLowerCase().includes(q) || (m.name && m.name.toLowerCase().includes(q)),
+    );
+  }
+
   function renderLangPop() {
     const box = el.langPop;
     box.innerHTML = "";
@@ -457,61 +484,93 @@
   function renderModelPop() {
     const box = el.modelPop;
     box.innerHTML = "";
-    // 「自动选择」排最前：服务端按需挑（带图挑视觉模型）
-    box.appendChild(popItem({
-      label: "（自动选择）",
-      meta: "",
-      sel: state.pageModel === "",
-      onPick: () => {
-        state.pageModel = "";
-        el.modelLabel.textContent = "（自动选择）";
-        el.modelLogo.hidden = true;
-      },
-    }));
-    if (!state.models.length) {
-      popEmpty(box, "网关没有返回模型");
-      return;
-    }
-    state.models.forEach((m) => {
-      box.appendChild(popItem({
-        label: m.name && m.name !== m.id ? m.name : m.id,
-        meta: modelMeta(m),
-        title: m.id,
-        logo: m.id,
-        sel: state.pageModel === m.id,
-        onPick: () => {
-          state.pageModel = m.id;
-          el.modelLabel.textContent = m.name && m.name !== m.id ? m.name : m.id;
-          applyLogo(el.modelLogo, m.id);
-        },
-      }));
-    });
+    const list = document.createElement("div");
+    const renderList = (raw) => {
+      list.innerHTML = "";
+      const q = raw.trim();
+      // 「自动选择」只在无过滤词时出现：服务端按需挑（带图挑视觉模型）
+      if (!q) {
+        list.appendChild(popItem({
+          label: "（自动选择）",
+          meta: "",
+          sel: state.pageModel === "",
+          onPick: () => {
+            state.pageModel = "";
+            el.modelLabel.textContent = "（自动选择）";
+            el.modelLogo.hidden = true;
+          },
+        }));
+      }
+      if (!state.models.length) {
+        popEmpty(list, q ? "没有匹配的模型" : "网关没有返回模型");
+        return;
+      }
+      const hits = modelHits(q);
+      if (!hits.length) {
+        popEmpty(list, "没有匹配的模型");
+        return;
+      }
+      hits.forEach((m) => {
+        list.appendChild(popItem({
+          label: m.name && m.name !== m.id ? m.name : m.id,
+          meta: modelMeta(m),
+          title: m.id,
+          logo: m.id,
+          sel: state.pageModel === m.id,
+          onPick: () => {
+            state.pageModel = m.id;
+            el.modelLabel.textContent = m.name && m.name !== m.id ? m.name : m.id;
+            applyLogo(el.modelLogo, m.id);
+          },
+        }));
+      });
+    };
+    const { wrap, input } = modelSearchInput(() => renderList(input.value));
+    box.appendChild(wrap);
+    box.appendChild(list);
+    renderList("");
+    input.focus();
   }
 
   // 通用单选模型 pop（设置面板用；withNone = 是否带"不钉"项）
   function renderSingleModelPop(box, current, onPick, withNone) {
     box.innerHTML = "";
-    if (withNone) {
-      box.appendChild(popItem({
-        label: "（不钉模型，用时再选）",
-        sel: current === "",
-        onPick: () => onPick(""),
-      }));
-    }
-    if (!state.models.length) {
-      if (!withNone) popEmpty(box, "网关没有返回模型");
-      return;
-    }
-    state.models.forEach((m) => {
-      box.appendChild(popItem({
-        label: m.name && m.name !== m.id ? m.name : m.id,
-        meta: modelMeta(m),
-        title: m.id,
-        logo: m.id,
-        sel: current === m.id,
-        onPick: () => onPick(m.id),
-      }));
-    });
+    const list = document.createElement("div");
+    const renderList = (raw) => {
+      list.innerHTML = "";
+      const q = raw.trim();
+      if (withNone && !q) {
+        list.appendChild(popItem({
+          label: "（不钉模型，用时再选）",
+          sel: current === "",
+          onPick: () => onPick(""),
+        }));
+      }
+      if (!state.models.length) {
+        popEmpty(list, q ? "没有匹配的模型" : "网关没有返回模型");
+        return;
+      }
+      const hits = modelHits(q);
+      if (!hits.length) {
+        popEmpty(list, "没有匹配的模型");
+        return;
+      }
+      hits.forEach((m) => {
+        list.appendChild(popItem({
+          label: m.name && m.name !== m.id ? m.name : m.id,
+          meta: modelMeta(m),
+          title: m.id,
+          logo: m.id,
+          sel: current === m.id,
+          onPick: () => onPick(m.id),
+        }));
+      });
+    };
+    const { wrap, input } = modelSearchInput(() => renderList(input.value));
+    box.appendChild(wrap);
+    box.appendChild(list);
+    renderList("");
+    input.focus();
   }
 
   function renderSetLangPop() {
