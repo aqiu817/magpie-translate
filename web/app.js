@@ -666,27 +666,37 @@
   });
 
   // 保存会改 plugins.json → magpie 热重载宿主 → 本服务随宿主重启（端口可能变）。
-  // 轮询目标地址直到新配置生效，然后刷新/跳转。
+  // 轮询到"新服务已就绪"再刷新/跳转：新页面从自己的 HTML 里取新口令。
   function waitForReload(patch) {
     closeDrawer();
     const portChanged = String(patch.port) !== String((location.port || (location.protocol === "https:" ? "443" : "80")));
     const targetOrigin = portChanged ? location.protocol + "//" + location.hostname + ":" + patch.port : location.origin;
-    const saved = JSON.stringify({ t: patch.targetLang, d: patch.debug });
     showReload("已保存，正在等待 magpie 重载插件…");
     let attempts = 0;
     const timer = setInterval(async () => {
       attempts++;
       try {
-        const cfg = await fetch(targetOrigin + "/api/config", { signal: AbortSignal.timeout(1500) }).then((r) => r.json());
-        const now = JSON.stringify({ t: cfg.targetLang, d: cfg.debug });
-        if (now === saved) {
+        // /api/ping 在豁免清单里（不带口令、带 ACAO:* 跨源放行）。同端口时旧实例
+        // 在热重载前也 ping 得通——用旧口令打受保护端点，收到 403（口令已换）才是
+        // 新实例；端口迁移时新端口的实例必然是重启后的新实例，ping 通即可。
+        const j = await fetch(targetOrigin + "/api/ping", { signal: AbortSignal.timeout(1500) }).then((r) => r.json());
+        if (!(j && j.ok && j.name === "magpie-translate")) throw new Error("not ours");
+        let fresh = true;
+        if (!portChanged) {
+          const res = await fetch(targetOrigin + "/api/config", {
+            headers: apiHeaders(),
+            signal: AbortSignal.timeout(1500),
+          }).catch(() => null);
+          fresh = !res || res.status === 403;
+        }
+        if (fresh) {
           clearInterval(timer);
           hideReload();
           if (targetOrigin !== location.origin) location.replace(targetOrigin + "/");
           else location.reload();
           return;
         }
-        showReload("已保存，服务已恢复，正在确认新配置…（" + attempts + "）");
+        showReload("已保存，正在等待 magpie 重载插件…（" + attempts + "）");
       } catch {
         showReload("已保存，magpie 正在重载插件宿主…（" + attempts + "）");
       }

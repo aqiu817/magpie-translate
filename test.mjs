@@ -209,12 +209,46 @@ function rawRequest(port, path, headers, method = "GET") {
     const req = http.request({ host: "127.0.0.1", port, path, headers, method }, (res) => {
       let buf = ""
       res.on("data", (c) => (buf += c))
-      res.on("end", () => resolve({ status: res.statusCode, body: buf }))
+      res.on("end", () => resolve({ status: res.statusCode, body: buf, headers: res.headers }))
     })
     req.on("error", reject)
     req.end()
   })
 }
+
+await test("守卫: 口令页 HTML 绝不带 CORS 头（Origin:null 沙箱读不到口令）", async () => {
+  const info = await startServer({ options: { port: 3499 } })
+  try {
+    // 攻击链：任何网站里的 sandbox iframe（Origin: null）fetch 页面 HTML——响应若带
+    // ACAO 它就能读到口令。HTML 必须无 CORS 头（浏览器 JS 读不到 body，导航不受影响）。
+    for (const origin of ["null", undefined]) {
+      const headers = { host: `127.0.0.1:${info.port}` }
+      if (origin !== undefined) headers.origin = origin
+      const page = await rawRequest(info.port, "/", headers)
+      assert.equal(page.status, 200)
+      assert.equal(page.headers["access-control-allow-origin"], undefined, "HTML 不得带 ACAO (origin=" + origin + ")")
+      assert.ok(page.body.includes(info.token), "页面仍要带口令（自己的页面要用）")
+    }
+    // /api/* 的 CORS echo 保持：null + 口令放行且 ACAO 为 "null"（口令已证明来源）
+    const api = await rawRequest(info.port, "/api/config", {
+      host: `127.0.0.1:${info.port}`,
+      origin: "null",
+      [TOKEN_HEADER]: info.token,
+    })
+    assert.equal(api.status, 200)
+    assert.equal(api.headers["access-control-allow-origin"], "null")
+
+    // 豁免路径跨源放行带 ACAO:*（保存后页面从旧端口轮询 /api/ping 等服务回来）
+    const crossPing = await rawRequest(info.port, "/api/ping", {
+      host: `127.0.0.1:${info.port}`,
+      origin: "http://127.0.0.1:3999",
+    })
+    assert.equal(crossPing.status, 200)
+    assert.equal(crossPing.headers["access-control-allow-origin"], "*")
+  } finally {
+    await info.close()
+  }
+})
 
 await test("守卫: 外域 Origin 被拒（任何网页不能借服务花网关额度）", async () => {
   const info = await startServer({ options: { port: 3494, gatewayUrl: "http://127.0.0.1:9" } })

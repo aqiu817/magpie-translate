@@ -32,11 +32,11 @@ import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { chatCompletions, listModels, sseChunks, gatewayURL } from "./gateway.mjs"
+import { chatCompletions, listModels, sseChunks } from "./gateway.mjs"
 import { translationSystemPrompt, translationUserWrap, imageTranslationPrompt, splitForTranslation } from "./translate.mjs"
 
 const NAME = "magpie-translate"
-const VERSION = "0.2.1"
+const VERSION = "0.2.2"
 const BODY_LIMIT = 20 * 1024 * 1024 // 图片走 data URL，放宽到 20MB
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "web")
@@ -339,14 +339,21 @@ export function startServer({ options } = {}) {
 
 async function handle(req, res, opts) {
   const url = (req.url || "/").split("?")[0]
+  const open = openPath(url)
   // 守卫：Host 与 Origin 先于一切（DNS 重绑定的页面与本服务同源，Origin 挡不住它，
   // 那类请求会在下面的口令检查被拒；这里先挡掉外域 Host/Origin 的全部请求）。
-  if (!hostAllowed(req) || !originAllowed(req)) {
+  // 豁免路径（ping/fonts/icons）内容公开，跳过 Origin 校验——保存触发热重载后，
+  // 页面从旧端口跨源轮询 /api/ping 等新服务回来，靠的就是它们。
+  if (!hostAllowed(req) || (!open && !originAllowed(req))) {
     res.writeHead(403, { "content-type": "application/json; charset=utf-8" })
     res.end(JSON.stringify({ error: "只服务于本机翻译页" }))
     return
   }
   applyCors(req, res)
+  // 豁免路径带 ACAO:*（跨源轮询/取字体图标都能读）；API 与静态照 echo 规则。
+  if (open) {
+    res.setHeader("access-control-allow-origin", "*")
+  }
   if (req.method === "OPTIONS") {
     res.writeHead(204)
     res.end()
@@ -374,7 +381,6 @@ async function handle(req, res, opts) {
       pageModel: opts.pageModel || "",
       port: Number(opts.port) || 3481,
       debug: opts.debug === true,
-      gateway: gatewayURL(opts),
       dark: magpieDark(),
     })
   }
@@ -409,11 +415,16 @@ async function handle(req, res, opts) {
   if (req.method === "GET" && staticFile) {
     try {
       const body = readFileSync(join(WEB_DIR, staticFile.file))
-      // 页面 HTML 里有口令：不带 CORS 头，别的页面读不到它；其余静态文件带（同 page-chat）
+      // 页面 HTML 里有口令：绝不带 CORS 头（applyCors 的 setHeader 会被 writeHead
+      // 合并进响应——Origin: null 的沙箱 iframe 就能读到口令，必须显式摘掉），
+      // 别的页面（任何 origin，含 null）都读不到它；其余静态文件带 CORS（同 page-chat）
       if (staticFile.type.startsWith("text/html")) {
         const html = body
           .toString("utf8")
           .replace("<head>", `<head>\n<meta name="magpie-translate-token" content="${TOKEN}">`)
+        for (const h of ["access-control-allow-origin", "access-control-allow-headers", "access-control-allow-methods"]) {
+          res.removeHeader(h)
+        }
         res.writeHead(200, { "content-type": staticFile.type, "cache-control": "no-store" })
         res.end(html)
         return
