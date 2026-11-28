@@ -89,41 +89,6 @@
   </div>
   <div class="drawer-body">
     <section class="sec">
-      <div class="sec-t">思维链翻译</div>
-      <div class="row" style="align-items:flex-start">
-        <div class="row-main">
-          <div class="row-label">英译中模型</div>
-          <div class="row-sub">这些模型的英文思维链会在响应路上自动译成中文（不改动提示词）；清空 = 关闭。</div>
-        </div>
-      </div>
-      <div class="chips" id="model-chips"></div>
-      <div class="chips-acts">
-        <button id="pick-models" class="pill" type="button" data-pop="modelsPop" aria-expanded="false">
-          <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          添加模型
-        </button>
-        <button id="clear-models" class="mini" type="button">清空</button>
-      </div>
-      <div class="row">
-        <div class="row-main">
-          <div class="row-label">用 LLM 走网关翻译</div>
-          <div class="row-sub">关 = Google 免费端点（不耗模型额度）；开 = 网关模型（质量更好，每句耗额度）。</div>
-        </div>
-        <button id="set-engine-sw" class="switch" type="button" role="switch" aria-checked="false"></button>
-      </div>
-      <div class="row" id="row-openai-model" hidden>
-        <div class="row-main">
-          <div class="row-label">LLM 引擎模型</div>
-          <div class="row-sub">建议快而便宜的模型。</div>
-        </div>
-        <button id="set-openai-btn" class="pill" type="button" data-pop="openaiPop" aria-expanded="false">
-          <span id="openaiLabel">未选择</span>
-          <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-      </div>
-    </section>
-
-    <section class="sec">
       <div class="sec-t">翻译页</div>
       <div class="row">
         <div class="row-main"><div class="row-label">默认目标语言</div></div>
@@ -139,16 +104,6 @@
         </div>
         <button id="set-page-btn" class="pill" type="button" data-pop="setPagePop" aria-expanded="false">
           <span id="setPageLabel">（不钉模型，用时再选）</span>
-          <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-      </div>
-      <div class="row">
-        <div class="row-main">
-          <div class="row-label">MCP 工具默认模型</div>
-          <div class="row-sub">不钉时 agent 可用 model 参数现场指定。</div>
-        </div>
-        <button id="set-tool-btn" class="pill" type="button" data-pop="setToolPop" aria-expanded="false">
-          <span id="setToolLabel">（不钉模型，用时再选）</span>
           <svg class="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
@@ -183,11 +138,8 @@
 <div id="langPop" class="pop" hidden></div>
 <div id="modelPop" class="pop" hidden></div>
 <div id="historyPop" class="pop" hidden></div>
-<div id="modelsPop" class="pop" hidden></div>
-<div id="openaiPop" class="pop" hidden></div>
 <div id="setLangPop" class="pop" hidden></div>
 <div id="setPagePop" class="pop" hidden></div>
-<div id="setToolPop" class="pop" hidden></div>
 
 <script src="/app.js"></script>
 </body>

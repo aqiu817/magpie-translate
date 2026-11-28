@@ -4,7 +4,7 @@
 // 并通过 postMessage 跟随窗口的深浅色切换（与 @magpie-community/page-chat 同协议）。
 // 独立打开（无参数）时：先按系统偏好，/api/config 返回 magpie 的主题设定后覆盖。
 // 交互：语言/模型是 page-chat 式 pill + pop 弹层（品牌图标 + 供应商标注）；
-// 设置面板里"英译中模型"是多选 chips（可添加/删除/清空=关闭）。
+// 设置面板可改默认语言/默认模型/端口/调试日志，保存写回插件配置触发热重载。
 (async () => {
   "use strict";
 
@@ -107,24 +107,12 @@
     closeSettings: $("close-settings"),
     drawer: $("drawer"),
     drawerMask: $("drawer-mask"),
-    modelChips: $("model-chips"),
-    pickModels: $("pick-models"),
-    clearModels: $("clear-models"),
-    modelsPop: $("modelsPop"),
-    engineSw: $("set-engine-sw"),
-    openaiRow: $("row-openai-model"),
-    openaiBtn: $("set-openai-btn"),
-    openaiLabel: $("openaiLabel"),
-    openaiPop: $("openaiPop"),
     setLangBtn: $("set-lang-btn"),
     setLangLabel: $("setLangLabel"),
     setLangPop: $("setLangPop"),
     setPageBtn: $("set-page-btn"),
     setPageLabel: $("setPageLabel"),
     setPagePop: $("setPagePop"),
-    setToolBtn: $("set-tool-btn"),
-    setToolLabel: $("setToolLabel"),
-    setToolPop: $("setToolPop"),
     setPort: $("set-port"),
     debugSw: $("set-debug-sw"),
     saveSettings: $("save-settings"),
@@ -175,12 +163,8 @@
     pageModel: "", // "" = 自动选择
     pop: "", // 当前打开的 pop id
     // 设置面板草稿（打开面板时从 config 复制，保存时写回）
-    draftModels: [],
-    draftEngineOpenai: false,
-    draftOpenaiModel: "",
     draftLang: "zh-CN",
     draftPageModel: "",
-    draftToolModel: "",
     draftDebug: false,
   };
 
@@ -396,19 +380,10 @@
     if (id === "langPop") renderLangPop();
     else if (id === "modelPop") renderModelPop();
     else if (id === "historyPop") renderHistoryPop();
-    else if (id === "modelsPop") renderModelsPop();
-    else if (id === "openaiPop") renderSingleModelPop(el.openaiPop, state.draftOpenaiModel, (v) => {
-      state.draftOpenaiModel = v;
-      el.openaiLabel.textContent = v ? modelName(v) : "未选择";
-    });
     else if (id === "setLangPop") renderSetLangPop();
     else if (id === "setPagePop") renderSingleModelPop(el.setPagePop, state.draftPageModel, (v) => {
       state.draftPageModel = v;
       el.setPageLabel.textContent = v ? modelName(v) : "（不钉模型，用时再选）";
-    }, true);
-    else if (id === "setToolPop") renderSingleModelPop(el.setToolPop, state.draftToolModel, (v) => {
-      state.draftToolModel = v;
-      el.setToolLabel.textContent = v ? modelName(v) : "（不钉模型，用时再选）";
     }, true);
     pop.hidden = false;
     btn.classList.add("on");
@@ -554,39 +529,6 @@
     });
   }
 
-  // 设置面板"英译中模型"多选 pop：点一个勾上/取消，pop 不关，可连续挑
-  function renderModelsPop() {
-    const box = el.modelsPop;
-    box.innerHTML = "";
-    if (!state.models.length) {
-      popEmpty(box, "网关没有返回模型");
-      return;
-    }
-    state.models.forEach((m) => {
-      const sel = state.draftModels.indexOf(m.id) >= 0;
-      const item = popItem({
-        label: m.name && m.name !== m.id ? m.name : m.id,
-        meta: modelMeta(m),
-        title: m.id,
-        logo: m.id,
-        sel,
-        keepOpen: true, // 多选：点一项不关弹层，可连续挑
-        onPick: () => {
-          const i = state.draftModels.indexOf(m.id);
-          if (i >= 0) state.draftModels.splice(i, 1);
-          else state.draftModels.push(m.id);
-          renderChips();
-          renderModelsPop(); // 重渲染勾选态
-          if (state.pop === "modelsPop") {
-            el.modelsPop.hidden = false;
-            positionBelow(el.modelsPop, el.pickModels);
-          }
-        },
-      });
-      box.appendChild(item);
-    });
-  }
-
   // ---------- 设置面板（草稿态） ----------
 
   function setSwitch(btn, on) {
@@ -594,54 +536,12 @@
     btn.setAttribute("aria-checked", on ? "true" : "false");
   }
 
-  function renderChips() {
-    const box = el.modelChips;
-    box.innerHTML = "";
-    if (!state.draftModels.length) {
-      const d = document.createElement("span");
-      d.className = "none";
-      d.textContent = "未启用（清空列表 = 关闭思维链翻译）";
-      box.appendChild(d);
-      return;
-    }
-    state.draftModels.forEach((id) => {
-      const chip = document.createElement("span");
-      chip.className = "chip";
-      const t = document.createElement("span");
-      t.className = "t";
-      t.textContent = id;
-      t.title = id;
-      const x = document.createElement("button");
-      x.type = "button";
-      x.className = "x";
-      x.textContent = "✕";
-      x.title = "移除 " + id;
-      x.addEventListener("click", () => {
-        const i = state.draftModels.indexOf(id);
-        if (i >= 0) state.draftModels.splice(i, 1);
-        renderChips();
-      });
-      chip.appendChild(t);
-      chip.appendChild(x);
-      box.appendChild(chip);
-    });
-  }
-
   function fillSettingsPanel(cfg) {
-    state.draftModels = Array.isArray(cfg.models) ? cfg.models.slice() : [];
-    state.draftEngineOpenai = cfg.engine === "openai";
-    state.draftOpenaiModel = cfg.openaiModel || "";
     state.draftLang = LANGS.some(([v]) => v === cfg.targetLang) ? cfg.targetLang : "zh-CN";
     state.draftPageModel = cfg.pageModel || "";
-    state.draftToolModel = cfg.toolModel || "";
     state.draftDebug = cfg.debug === true;
-    renderChips();
-    setSwitch(el.engineSw, state.draftEngineOpenai);
-    el.openaiRow.classList.toggle("hidden", !state.draftEngineOpenai);
-    el.openaiLabel.textContent = state.draftOpenaiModel ? modelName(state.draftOpenaiModel) : "未选择";
     el.setLangLabel.textContent = langName(state.draftLang);
     el.setPageLabel.textContent = state.draftPageModel ? modelName(state.draftPageModel) : "（不钉模型，用时再选）";
-    el.setToolLabel.textContent = state.draftToolModel ? modelName(state.draftToolModel) : "（不钉模型，用时再选）";
     el.setPort.value = String(cfg.port || 3481);
     setSwitch(el.debugSw, state.draftDebug);
   }
@@ -662,28 +562,15 @@
   el.closeSettings.addEventListener("click", closeDrawer);
   el.drawerMask.addEventListener("click", closeDrawer);
 
-  el.engineSw.addEventListener("click", () => {
-    state.draftEngineOpenai = !state.draftEngineOpenai;
-    setSwitch(el.engineSw, state.draftEngineOpenai);
-    el.openaiRow.classList.toggle("hidden", !state.draftEngineOpenai);
-  });
   el.debugSw.addEventListener("click", () => {
     state.draftDebug = !state.draftDebug;
     setSwitch(el.debugSw, state.draftDebug);
   });
-  el.clearModels.addEventListener("click", () => {
-    state.draftModels = [];
-    renderChips();
-  });
 
   el.saveSettings.addEventListener("click", async () => {
     const patch = {
-      models: state.draftModels.slice(),
-      engine: state.draftEngineOpenai ? "openai" : "google",
-      openaiModel: state.draftOpenaiModel,
       targetLang: state.draftLang,
       pageModel: state.draftPageModel,
-      toolModel: state.draftToolModel,
       port: Number(el.setPort.value) || 3481,
       debug: state.draftDebug,
     };
@@ -719,14 +606,14 @@
     closeDrawer();
     const portChanged = String(patch.port) !== String((location.port || (location.protocol === "https:" ? "443" : "80")));
     const targetOrigin = portChanged ? location.protocol + "//" + location.hostname + ":" + patch.port : location.origin;
-    const saved = JSON.stringify({ m: patch.models, e: patch.engine, o: patch.openaiModel, t: patch.targetLang, d: patch.debug });
+    const saved = JSON.stringify({ t: patch.targetLang, d: patch.debug });
     showReload("已保存，正在等待 magpie 重载插件…");
     let attempts = 0;
     const timer = setInterval(async () => {
       attempts++;
       try {
         const cfg = await fetch(targetOrigin + "/api/config", { signal: AbortSignal.timeout(1500) }).then((r) => r.json());
-        const now = JSON.stringify({ m: cfg.models, e: cfg.engine, o: cfg.openaiModel, t: cfg.targetLang, d: cfg.debug });
+        const now = JSON.stringify({ t: cfg.targetLang, d: cfg.debug });
         if (now === saved) {
           clearInterval(timer);
           hideReload();
@@ -752,11 +639,8 @@
     [el.langBtn, "langPop"],
     [el.modelBtn, "modelPop"],
     [el.historyBtn, "historyPop"],
-    [el.pickModels, "modelsPop"],
-    [el.openaiBtn, "openaiPop"],
     [el.setLangBtn, "setLangPop"],
     [el.setPageBtn, "setPagePop"],
-    [el.setToolBtn, "setToolPop"],
   ].forEach(([btn, id]) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();

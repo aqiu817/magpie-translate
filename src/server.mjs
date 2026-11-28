@@ -60,18 +60,7 @@ function optionTargetDirs() {
 // 页面设置面板允许改的键（白名单）；gatewayUrl/gatewayKey 属于高级配置，只走 CLI
 function sanitizeOptions(patch) {
   const out = {}
-  if (patch.models !== undefined) {
-    if (!Array.isArray(patch.models)) return { error: "models 必须是字符串数组" }
-    out.models = patch.models
-      .filter((x) => typeof x === "string" && x.trim())
-      .map((x) => x.trim())
-      .slice(0, 64)
-  }
-  if (patch.engine !== undefined) {
-    if (patch.engine !== "google" && patch.engine !== "openai") return { error: "engine 只能是 google 或 openai" }
-    out.engine = patch.engine
-  }
-  for (const k of ["openaiModel", "targetLang", "pageModel", "toolModel"]) {
+  for (const k of ["targetLang", "pageModel"]) {
     if (patch[k] !== undefined) {
       if (typeof patch[k] !== "string" || patch[k].length > 200) return { error: k + " 必须是短字符串" }
       out[k] = patch[k].trim()
@@ -305,11 +294,7 @@ async function handle(req, res, opts) {
   if (req.method === "GET" && url === "/api/config") {
     return json(res, {
       targetLang: opts.targetLang || "zh-CN",
-      engine: opts.engine || "google",
-      openaiModel: opts.openaiModel || "",
       pageModel: opts.pageModel || "",
-      toolModel: opts.toolModel || "",
-      models: Array.isArray(opts.models) ? opts.models : [],
       port: Number(opts.port) || 3481,
       debug: opts.debug === true,
       gateway: gatewayURL(opts),
