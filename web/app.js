@@ -850,6 +850,26 @@
         }),
         signal: state.controller.signal,
       });
+      if (res.status === 403) {
+        // 守卫拒了：多半是伴侣服务进程重拉过、页面还揣着旧口令（iframe 不重载，
+        // 插件更新/宿主重启都会换 TOKEN）。拉一份新 HTML 拿新口令再重载本页，
+        // 只对 403 做（别的状态码重载也没用），并防抖避免连续失败刷循环。
+        if (!state._tokenRecovering) {
+          state._tokenRecovering = true;
+          try {
+            const fresh = await fetch("/", { cache: "no-store" });
+            if (fresh.ok) {
+              const html = await fresh.text();
+              const m = html.match(/magpie-translate-token" content="([a-f0-9]+)"/);
+              if (m && m[1] && m[1] !== SERVER_TOKEN) {
+                location.reload();
+                return;
+              }
+            }
+          } catch { /* 拉不到就按普通错误走 */ }
+          state._tokenRecovering = false;
+        }
+      }
       if (!res.ok || !res.body) throw new Error("服务返回 " + res.status);
 
       const reader = res.body.getReader();
