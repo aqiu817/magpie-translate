@@ -209,6 +209,16 @@
     if (m && m.name && m.name !== m.id) return m.name;
     return id;
   }
+  // 顶栏模型 pill 常驻显示：钉了模型显示它，自动选择时显示服务端实际用的模型
+  function setModelPill(id) {
+    if (!id) {
+      el.modelLabel.textContent = "（自动选择）";
+      el.modelLogo.hidden = true;
+      return;
+    }
+    el.modelLabel.textContent = modelName(id);
+    applyLogo(el.modelLogo, id);
+  }
 
   // ---------- 翻译历史：保存 / 弹层 ----------
   function saveHistory() {
@@ -502,8 +512,7 @@
           sel: state.pageModel === "",
           onPick: () => {
             state.pageModel = "";
-            el.modelLabel.textContent = "（自动选择）";
-            el.modelLogo.hidden = true;
+            setModelPill("");
           },
         }));
       }
@@ -525,8 +534,7 @@
           sel: state.pageModel === m.id,
           onPick: () => {
             state.pageModel = m.id;
-            el.modelLabel.textContent = m.name && m.name !== m.id ? m.name : m.id;
-            applyLogo(el.modelLogo, m.id);
+            setModelPill(m.id);
           },
         }));
       });
@@ -896,6 +904,7 @@
           if (ev.model || ev.modelHint) {
             usedModel = ev.model || usedModel;
             el.modelHint.textContent = usedModel ? "使用模型：" + usedModel : "";
+            setModelPill(usedModel); // 常驻：自动选择时也能看到实际用的模型
           }
           if (ev.progress) {
             el.modelHint.textContent = "翻译中 " + ev.progress + "…";
@@ -1008,16 +1017,9 @@
       const r = await fetch("/api/models", { headers: apiHeaders() }).then((r) => r.json());
       state.models = Array.isArray(r.models) ? r.models : [];
       if (r.error) setStatus(false, "网关异常");
-      if (state.pageModel) {
-        el.modelLabel.textContent = modelName(state.pageModel);
-        applyLogo(el.modelLogo, state.pageModel);
-      } else {
-        el.modelLabel.textContent = "（自动选择）";
-        el.modelLogo.hidden = true;
-      }
+      setModelPill(state.pageModel);
     } catch {
-      el.modelLabel.textContent = "（自动选择）";
-      el.modelLogo.hidden = true;
+      setModelPill("");
       setStatus(false, "网关异常");
     }
   }

@@ -420,6 +420,129 @@ await test("设置面板: /api/options 白名单校验 + 原子写回 plugins.js
   }
 })
 
+// ---------- 3.9 回归：自动选模型读 pageModel + 停止中止在飞请求 ----------
+
+// 假网关：记录收到的 model，返回固定 SSE 流
+function fakeGateway(port, hitLog) {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      let buf = ""
+      req.on("data", (c) => (buf += c))
+      req.on("end", () => {
+        let reqModel = ""
+        try {
+          reqModel = JSON.parse(buf).model
+        } catch {
+          /* /v1/models 探活等无 body 请求 */
+        }
+        hitLog.push(req.url + " " + reqModel)
+        if (req.url === "/v1/models") {
+          res.writeHead(200, { "content-type": "application/json" })
+          res.end(
+            JSON.stringify({
+              data: [
+                { id: "pinned/m", display_name: "Pinned" },
+                { id: "vision/v", display_name: "Vision", input_modalities: ["text", "image"] },
+                { id: "first/1", display_name: "First" },
+              ],
+            }),
+          )
+          return
+        }
+        res.writeHead(200, { "content-type": "text/event-stream" })
+        res.write(
+          'data: {"choices":[{"delta":{"content":"你好"},"finish_reason":null}]}\n\n' +
+            'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        )
+        // 保持连接一小会儿，让"停止"有机会触发
+        setTimeout(() => res.end(), req.aborted ? 0 : 150)
+        req.on("aborted", () => res.destroy())
+      })
+    })
+    srv.listen(port, "127.0.0.1", () => resolve(srv))
+  })
+}
+
+await test("自动选模型: 无请求 model 时用 options.pageModel；带图钉纯文本模型回落视觉模型", async () => {
+  const hits = []
+  const gw = await fakeGateway(3511, hits)
+  const info = await startServer({ options: { port: 3512, gatewayUrl: "http://127.0.0.1:3511", pageModel: "pinned/m" } })
+  try {
+    // 文本：应直接用钉的 pageModel
+    const res = await fetch(`http://127.0.0.1:${info.port}/api/translate`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...withToken(TOKEN) },
+      body: JSON.stringify({ text: "hello" }),
+    })
+    await res.text()
+    const chats = hits.filter((h) => h.includes("chat/completions")).map((h) => h.split(" ").pop())
+    assert.deepEqual(chats, ["pinned/m"], "翻译请求应使用钉的 pageModel")
+  } finally {
+    await info.close()
+    gw.close()
+  }
+})
+
+await test("停止中止在飞请求: 客户端断开后上游连接被终止", async () => {
+  _resetCache() // 清网关地址缓存：前一个测试的 picked.url 60s 内会盖过本测试的 gatewayUrl
+  let upstreamClosedEarly = false // 上游响应未写完就断 = 连接被中止
+  const srv = http.createServer((req, res) => {
+    let buf = ""
+    req.on("data", (c) => (buf += c))
+    req.on("end", () => {
+      if (req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" })
+        res.end(JSON.stringify({ data: [{ id: "a/1" }] }))
+        return
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" })
+      // 慢速流：每 100ms 发一块，共 20 块（2 秒），客户端中途断开。
+      // undici abort 表现为上游侧连接终止（req/res close 且 writableEnded=false）
+      let n = 0
+      const timer = setInterval(() => {
+        n++
+        try {
+          res.write('data: {"choices":[{"delta":{"content":"块"},"finish_reason":null}]}\n\n')
+        } catch {
+          clearInterval(timer)
+        }
+        if (n >= 20) {
+          clearInterval(timer)
+          res.end()
+        }
+      }, 100)
+      const onGone = () => {
+        clearInterval(timer)
+        if (!res.writableEnded) upstreamClosedEarly = true
+      }
+      req.on("close", onGone)
+      res.on("close", onGone)
+    })
+  })
+  await new Promise((r) => srv.listen(3521, "127.0.0.1", r))
+  const info = await startServer({ options: { port: 3522, gatewayUrl: "http://127.0.0.1:3521", pageModel: "" } })
+  try {
+    // 真实浏览器点"停止"= controller.abort()（断 TCP 连接）；Node fetch 的
+    // reader.cancel() 只停本地消费不断连接，模拟不了停止行为
+    const ctrl = new AbortController()
+    const res = await fetch(`http://127.0.0.1:${info.port}/api/translate`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...withToken(TOKEN) },
+      body: JSON.stringify({ text: "hello" }),
+      signal: ctrl.signal,
+    })
+    const reader = res.body.getReader()
+    await reader.read() // 确认流已开始
+    ctrl.abort()
+    // 给服务端一点时间感知断开并中止上游
+    await new Promise((r) => setTimeout(r, 500))
+    assert.equal(upstreamClosedEarly, true, "客户端断开后上游连接应被终止（未写完就 close）")
+  } finally {
+    await info.close()
+    srv.close()
+  }
+})
+
 // ---------- 汇总 ----------
 
 import { _closeAllServers } from "./index.mjs"

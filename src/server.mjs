@@ -36,7 +36,7 @@ import { chatCompletions, listModels, sseChunks } from "./gateway.mjs"
 import { translationSystemPrompt, translationUserWrap, imageTranslationPrompt, splitForTranslation } from "./translate.mjs"
 
 const NAME = "magpie-translate"
-const VERSION = "0.2.4"
+const VERSION = "0.2.5"
 const BODY_LIMIT = 20 * 1024 * 1024 // 图片走 data URL，放宽到 20MB
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "web")
@@ -508,9 +508,23 @@ async function handleTranslate(req, res, opts) {
     return
   }
 
-  // 选模型：请求指定 > options.pageModel > （图片时）第一个支持视觉的 > 第一个
+  // 选模型：请求指定 > options.pageModel > （图片时）第一个支持视觉的 > 第一个。
+  // 钉的模型不支持图片时落到视觉模型；文本请求不管 images 标记，钉了就用。
   let model = typeof body.model === "string" ? body.model.trim() : ""
   let modelHint = ""
+  if (!model && opts.pageModel) {
+    if (imageDataUrl) {
+      try {
+        const pinned = (await listModels(opts)).find((m) => m.id === opts.pageModel)
+        if (pinned && pinned.images) model = opts.pageModel
+      } catch {
+        /* 列表拉不到：钉的模型照用，让请求给出真实错误 */
+      }
+    } else {
+      model = opts.pageModel
+    }
+    if (model) modelHint = model
+  }
   if (!model) {
     try {
       const models = await listModels(opts)
@@ -536,11 +550,15 @@ async function handleTranslate(req, res, opts) {
     connection: "keep-alive",
     "x-accel-buffering": "no",
   })
-  // 页面"停止"会断开连接：置位后停止发后续上游请求，免得白烧额度
+  // 页面"停止"会断开连接：置位后停止发后续上游请求，并中止在飞的那一个
   let closed = false
-  req.on("close", () => {
+  const abort = new AbortController()
+  const onGone = () => {
     closed = true
-  })
+    abort.abort()
+  }
+  req.on("close", onGone)
+  res.on("close", onGone)
   res.on("error", () => {
     closed = true
   })
@@ -568,7 +586,7 @@ async function handleTranslate(req, res, opts) {
     send({ start: true, model, modelHint })
     let upstream
     try {
-      upstream = await chatCompletions({ model, messages, max_tokens: 4096 }, { stream: true }, opts)
+      upstream = await chatCompletions({ model, messages, max_tokens: 4096 }, { stream: true, signal: abort.signal }, opts)
       if (!upstream.ok) {
         const t = await upstream.text().catch(() => "")
         send({ error: "网关返回 " + upstream.status + "：" + t.slice(0, 300) })
@@ -625,7 +643,7 @@ async function handleTranslate(req, res, opts) {
           ],
           max_tokens: Math.min(16384, Math.max(2048, Math.ceil(seg.content.length * 2))),
         },
-        { stream: true },
+        { stream: true, signal: abort.signal },
         opts,
       )
       if (!upstream.ok) {
@@ -643,6 +661,7 @@ async function handleTranslate(req, res, opts) {
         if (choice && choice.finish_reason) break
       }
     } catch (err) {
+      if (closed) break // 用户中止：不发 fail-open 也不报错
       send({ delta: seg.content })
       send({ error: String((err && err.message) || err) })
     } finally {
