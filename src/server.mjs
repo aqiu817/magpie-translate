@@ -36,8 +36,11 @@ import { chatCompletions, listModels, sseChunks } from "./gateway.mjs"
 import { translationSystemPrompt, translationUserWrap, imageTranslationPrompt, splitForTranslation } from "./translate.mjs"
 
 const NAME = "magpie-translate"
-const VERSION = "0.2.5"
+const VERSION = "0.2.6"
 const BODY_LIMIT = 20 * 1024 * 1024 // 图片走 data URL，放宽到 20MB
+// 实例标识：热重载后新实例的 boot 必然不同（页面据此识别"服务确实重启过"）。
+// 实测 magpie 热重载宿主时 TOKEN 可能不轮换（模块缓存），ping/version 也判不了新旧。
+const BOOT = Date.now()
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "web")
 
@@ -368,7 +371,7 @@ async function handle(req, res, opts) {
   }
 
   if (req.method === "GET" && url === "/api/ping") {
-    return json(res, { ok: true, name: NAME, version: VERSION })
+    return json(res, { ok: true, name: NAME, version: VERSION, boot: BOOT })
   }
   if (req.method === "GET" && url === "/api/fonts.css") {
     const css = await fontCss()

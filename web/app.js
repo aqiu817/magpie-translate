@@ -675,28 +675,28 @@
 
   // 保存会改 plugins.json → magpie 热重载宿主 → 本服务随宿主重启（端口可能变）。
   // 轮询到"新服务已就绪"再刷新/跳转：新页面从自己的 HTML 里取新口令。
+  // 新实例的判据是 /api/ping 的 boot（启动毫秒数）——实测 magpie 热重载宿主时
+  // TOKEN 可能不轮换（模块缓存复用，旧口令一直 200），口令判定会永远等不到。
   function waitForReload(patch) {
     closeDrawer();
     const portChanged = String(patch.port) !== String((location.port || (location.protocol === "https:" ? "443" : "80")));
     const targetOrigin = portChanged ? location.protocol + "//" + location.hostname + ":" + patch.port : location.origin;
+    // 记下保存时在跑实例的 boot：之后 ping 到不同的 boot = 服务确实重启过
+    let oldBoot = null;
+    fetch(location.origin + "/api/ping", { signal: AbortSignal.timeout(1500) })
+      .then((r) => r.json())
+      .then((j) => { oldBoot = j && j.boot; })
+      .catch(() => {});
     showReload("已保存，正在等待 magpie 重载插件…");
     let attempts = 0;
     const timer = setInterval(async () => {
       attempts++;
       try {
-        // /api/ping 在豁免清单里（不带口令、带 ACAO:* 跨源放行）。同端口时旧实例
-        // 在热重载前也 ping 得通——用旧口令打受保护端点，收到 403（口令已换）才是
-        // 新实例；端口迁移时新端口的实例必然是重启后的新实例，ping 通即可。
+        // /api/ping 在豁免清单里（不带口令、带 ACAO:* 跨源放行）
         const j = await fetch(targetOrigin + "/api/ping", { signal: AbortSignal.timeout(1500) }).then((r) => r.json());
         if (!(j && j.ok && j.name === "magpie-translate")) throw new Error("not ours");
-        let fresh = true;
-        if (!portChanged) {
-          const res = await fetch(targetOrigin + "/api/config", {
-            headers: apiHeaders(),
-            signal: AbortSignal.timeout(1500),
-          }).catch(() => null);
-          fresh = !res || res.status === 403;
-        }
+        // 端口迁移时新端口的实例必然是重启后的新实例；同端口时按 boot 判新旧
+        const fresh = portChanged || oldBoot === null || j.boot !== oldBoot;
         if (fresh) {
           clearInterval(timer);
           hideReload();
@@ -709,9 +709,11 @@
         showReload("已保存，magpie 正在重载插件宿主…（" + attempts + "）");
       }
       if (attempts > 40) {
+        // 兜底：设置早已写盘，重载一次必然拿到新配置——比让用户手动刷新可靠
         clearInterval(timer);
         hideReload();
-        showReload("重载时间较长。若页面未自动恢复，请稍后手动刷新" + (portChanged ? "，或打开 " + targetOrigin + "/" : "") + "。");
+        if (targetOrigin !== location.origin) location.replace(targetOrigin + "/");
+        else location.reload();
       }
     }, 1500);
   }

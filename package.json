@@ -1,6 +1,6 @@
 {
   "name": "magpie-translate",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "magpie 插件：窗口内的翻译页面。双栏翻译器，文本与图片翻译、长文分块、围栏代码直通、翻译历史，走 magpie 自己的网关模型。",
   "type": "module",
   "main": "./index.mjs",
