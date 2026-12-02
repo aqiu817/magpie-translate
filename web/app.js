@@ -677,10 +677,14 @@
   // 轮询到"新服务已就绪"再刷新/跳转：新页面从自己的 HTML 里取新口令。
   // 新实例的判据是 /api/ping 的 boot（启动毫秒数）——实测 magpie 热重载宿主时
   // TOKEN 可能不轮换（模块缓存复用，旧口令一直 200），口令判定会永远等不到。
+  // 端口可能漂移（配置端口被占顺延 +1..+3）：轮询会扫配置端口起 4 个，谁先 ping 通
+  // 就认谁——boot 不同（或端口不同）即新实例，页面跟着跳过去。
   function waitForReload(patch) {
     closeDrawer();
-    const portChanged = String(patch.port) !== String((location.port || (location.protocol === "https:" ? "443" : "80")));
-    const targetOrigin = portChanged ? location.protocol + "//" + location.hostname + ":" + patch.port : location.origin;
+    const basePort = Number(patch.port) || 3481;
+    const candidates = [basePort, basePort + 1, basePort + 2, basePort + 3];
+    const originOf = (p) => location.protocol + "//" + location.hostname + ":" + p;
+    const currentPort = Number(location.port || (location.protocol === "https:" ? "443" : "80"));
     // 记下保存时在跑实例的 boot：之后 ping 到不同的 boot = 服务确实重启过
     let oldBoot = null;
     fetch(location.origin + "/api/ping", { signal: AbortSignal.timeout(1500) })
@@ -691,29 +695,33 @@
     let attempts = 0;
     const timer = setInterval(async () => {
       attempts++;
-      try {
-        // /api/ping 在豁免清单里（不带口令、带 ACAO:* 跨源放行）
-        const j = await fetch(targetOrigin + "/api/ping", { signal: AbortSignal.timeout(1500) }).then((r) => r.json());
-        if (!(j && j.ok && j.name === "magpie-translate")) throw new Error("not ours");
-        // 端口迁移时新端口的实例必然是重启后的新实例；同端口时按 boot 判新旧
-        const fresh = portChanged || oldBoot === null || j.boot !== oldBoot;
-        if (fresh) {
-          clearInterval(timer);
-          hideReload();
-          if (targetOrigin !== location.origin) location.replace(targetOrigin + "/");
-          else location.reload();
-          return;
+      for (const p of candidates) {
+        const origin = originOf(p);
+        try {
+          // /api/ping 在豁免清单里（不带口令、带 ACAO:* 跨源放行）
+          const j = await fetch(origin + "/api/ping", { signal: AbortSignal.timeout(1200) }).then((r) => r.json());
+          if (!(j && j.ok && j.name === "magpie-translate")) continue;
+          // 服务换了端口 = 新实例；同端口按 boot 判新旧；首查没拿到 boot 时保守等
+          const fresh = p !== currentPort || (oldBoot !== null && j.boot !== oldBoot);
+          if (fresh) {
+            clearInterval(timer);
+            hideReload();
+            if (p !== currentPort) location.replace(origin + "/");
+            else location.reload();
+            return;
+          }
+          // 同端口且 boot 相同：宿主还没重启完，继续等
+          break;
+        } catch {
+          /* 这个端口没服务：扫下一个 */
         }
-        showReload("已保存，正在等待 magpie 重载插件…（" + attempts + "）");
-      } catch {
-        showReload("已保存，magpie 正在重载插件宿主…（" + attempts + "）");
       }
+      showReload("已保存，正在等待 magpie 重载插件…（" + attempts + "）");
       if (attempts > 40) {
-        // 兜底：设置早已写盘，重载一次必然拿到新配置——比让用户手动刷新可靠
+        // 兜底：设置早已写盘，重载一次必然拿到新配置（boot 页也会按 port.json 跳对端口）
         clearInterval(timer);
         hideReload();
-        if (targetOrigin !== location.origin) location.replace(targetOrigin + "/");
-        else location.reload();
+        location.reload();
       }
     }, 1500);
   }

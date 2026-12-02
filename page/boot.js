@@ -6,6 +6,10 @@
 //
 // 端口与 index.mjs / package.json 的 magpie.page.service 读同一个 option（port）。
 // magpie 给了 magpie.service（magpie web 的转发路径）就走它，远程也能用。
+// **实际端口可能漂移**：配置端口被占时服务顺延到 +1..+3。服务每次绑定成功都把
+// 实际端口写进本目录 port.json，这里经 magpie 页面桥的 asset 通道读它（宿主窗口
+// 代页面取页内文件，CSP 拦不住宿主自己的 fetch；先试直连 fetch，宿主放开就更快）。
+// 读不到（服务没起过/只读安装）就用配置端口。
 // 窗口的设计令牌（含用户自定义主题）经 ?tokens= 带过去，翻译页和窗口同观感；
 // 翻译页还会自己 follow 窗口后续的深浅色切换（postMessage）。
 (async () => {
@@ -34,6 +38,42 @@
     var o = await window.magpie && window.magpie.options && window.magpie.options.get();
     if (o && Number(o.port) > 0) port = Number(o.port);
   } catch (e) { /* 读不到就用默认端口 */ }
+
+  // 读实际端口：服务绑定成功时写的页内文件。asset 通道照 purge 的 hostread 手法。
+  function readPortHint() {
+    var ASSET_TIMEOUT = 2500;
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function (v) { if (!done) { done = true; resolve(v); } };
+      var url = new URL("port.json?t=" + Date.now(), location.href).href;
+      // 1) 直连 fetch（宿主哪天放开 connect-src 就走这条）
+      fetch(url, { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { if (j && Number(j.port) > 0) finish(Number(j.port)); })
+        .catch(function () {});
+      // 2) 宿主代取（asset 消息）
+      var id = "mt-port-" + Date.now();
+      var timer = setTimeout(function () { finish(null); }, ASSET_TIMEOUT);
+      function onMsg(ev) {
+        var m = ev.data;
+        if (!m || m.magpie !== 1 || m.id !== id) return;
+        removeEventListener("message", onMsg);
+        clearTimeout(timer);
+        try {
+          var data = m.result && m.result.data;
+          var text = typeof data === "string" ? data : data ? new TextDecoder("utf-8").decode(data) : "";
+          var j = JSON.parse(text);
+          finish(j && Number(j.port) > 0 ? Number(j.port) : null);
+        } catch (e) { finish(null); }
+      }
+      addEventListener("message", onMsg);
+      try {
+        parent.postMessage({ magpie: 1, id: id, method: "asset", params: { url: url } }, "*");
+      } catch (e) { /* 没有桥：等直连分支或超时 */ }
+      // 兜底：两条通道都没结果就按配置端口走
+      setTimeout(function () { finish(null); }, ASSET_TIMEOUT + 500);
+    });
+  }
 
   var q = [];
   if (theme) q.push("theme=" + encodeURIComponent(theme));
@@ -79,6 +119,10 @@
     location.replace(service + qs);
     return;
   }
+
+  // 先问 port.json（服务可能在顺延端口上），拿到真实端口再跳
+  var real = await readPortHint();
+  if (real && real !== port) port = real;
 
   armTimeout(port);
   location.replace("http://127.0.0.1:" + port + "/" + qs);

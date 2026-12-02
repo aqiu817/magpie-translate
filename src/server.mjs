@@ -36,13 +36,28 @@ import { chatCompletions, listModels, sseChunks } from "./gateway.mjs"
 import { translationSystemPrompt, translationUserWrap, imageTranslationPrompt, splitForTranslation } from "./translate.mjs"
 
 const NAME = "magpie-translate"
-const VERSION = "0.2.6"
+const VERSION = "0.2.7"
 const BODY_LIMIT = 20 * 1024 * 1024 // 图片走 data URL，放宽到 20MB
 // 实例标识：热重载后新实例的 boot 必然不同（页面据此识别"服务确实重启过"）。
 // 实测 magpie 热重载宿主时 TOKEN 可能不轮换（模块缓存），ping/version 也判不了新旧。
 const BOOT = Date.now()
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "web")
+// page/ 目录：boot 页经 magpie 页面桥的 asset 通道能读本目录下的文件（CSP 拦不住
+// 宿主窗口自己的 fetch）。服务把实际端口写在这里——端口被占顺延时，boot 页照着
+// 这个文件跳，就不会出现"页面去 3481 找、服务其实在 3482"的拒绝连接。
+const PAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "page")
+
+function writePortHint(port) {
+  try {
+    const file = join(PAGE_DIR, "port.json")
+    const tmp = file + ".tmp"
+    writeFileSync(tmp, JSON.stringify({ port, boot: BOOT, t: Date.now() }))
+    renameSync(tmp, file)
+  } catch {
+    /* 只读安装等写不了就算了：boot 页回落到配置端口 */
+  }
+}
 
 // ---------- 口令与来源守卫 ----------
 
@@ -283,9 +298,15 @@ export function startServer({ options } = {}) {
       server.once("error", onErr)
       server.listen(port, "127.0.0.1", () => {
         server.removeListener("error", onErr)
+        if (bound) return
         bound = true
-        own(port)
-        resolve({ port, already: false, listening: true, close: doClose, token: TOKEN })
+        // 以 server.address() 为准（Windows 上同一 server 连续 listen 两个端口
+        // 时，先试端口的成功回调可能乱序到达，闭包 port 不一定是真绑定的那个）
+        const addr = server.address()
+        const real = (addr && addr.port) || port
+        own(real)
+        writePortHint(real)
+        resolve({ port: real, already: false, listening: true, close: doClose, token: TOKEN })
       })
     }
 
@@ -307,6 +328,7 @@ export function startServer({ options } = {}) {
               server.listen(port, "127.0.0.1", () => {
                 server.removeListener("error", onErr)
                 own(port)
+                writePortHint(port)
                 res()
               })
             })
