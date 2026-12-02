@@ -23,7 +23,7 @@
     "translate",
     "translation"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"
   },
