@@ -36,7 +36,7 @@ import { chatCompletions, listModels, sseChunks } from "./gateway.mjs"
 import { translationSystemPrompt, translationUserWrap, imageTranslationPrompt, splitForTranslation } from "./translate.mjs"
 
 const NAME = "magpie-translate"
-const VERSION = "0.2.7"
+const VERSION = "0.2.8"
 const BODY_LIMIT = 20 * 1024 * 1024 // 图片走 data URL，放宽到 20MB
 // 实例标识：热重载后新实例的 boot 必然不同（页面据此识别"服务确实重启过"）。
 // 实测 magpie 热重载宿主时 TOKEN 可能不轮换（模块缓存），ping/version 也判不了新旧。
@@ -48,11 +48,21 @@ const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "web")
 // 这个文件跳，就不会出现"页面去 3481 找、服务其实在 3482"的拒绝连接。
 const PAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "page")
 
+// 只在端口真的变化时才写：page/ 目录在 magpie 页面服务的监视范围内，
+// 每次启动都写 = 文件每次都变 = 宿主重载插件 = 服务重启 = 再写……无限重启循环
+// （真机踩过：boot 标识每几秒换一轮，停止写盘后循环平息）。
+// 模块级变量挡不住宿主重载（重载会重新 import，内存归零），必须对照磁盘上的旧值。
 function writePortHint(port) {
   try {
     const file = join(PAGE_DIR, "port.json")
+    try {
+      const old = JSON.parse(readFileSync(file, "utf8"))
+      if (old && Number(old.port) === port) return // 端口没变：别碰文件，别喂 watch
+    } catch {
+      /* 没有旧文件/解析不了：照写 */
+    }
     const tmp = file + ".tmp"
-    writeFileSync(tmp, JSON.stringify({ port, boot: BOOT, t: Date.now() }))
+    writeFileSync(tmp, JSON.stringify({ port, t: Date.now() }))
     renameSync(tmp, file)
   } catch {
     /* 只读安装等写不了就算了：boot 页回落到配置端口 */
