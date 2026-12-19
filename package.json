@@ -57,5 +57,13 @@
       "port": 3481,
       "debug": false
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aqiu817/magpie-translate.git"
+  },
+  "homepage": "https://github.com/aqiu817/magpie-translate#readme",
+  "bugs": {
+    "url": "https://github.com/aqiu817/magpie-translate/issues"
   }
 }
