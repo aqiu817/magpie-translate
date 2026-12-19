@@ -36,7 +36,7 @@ import { chatCompletions, listModels, sseChunks } from "./gateway.mjs"
 import { translationSystemPrompt, translationUserWrap, imageTranslationPrompt, splitForTranslation } from "./translate.mjs"
 
 const NAME = "magpie-translate"
-const VERSION = "0.2.8"
+const VERSION = "0.2.9"
 const BODY_LIMIT = 20 * 1024 * 1024 // 图片走 data URL，放宽到 20MB
 // 实例标识：热重载后新实例的 boot 必然不同（页面据此识别"服务确实重启过"）。
 // 实测 magpie 热重载宿主时 TOKEN 可能不轮换（模块缓存），ping/version 也判不了新旧。
